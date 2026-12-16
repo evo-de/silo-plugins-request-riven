@@ -124,3 +124,16 @@ func WeeklySeasons(starts ...string) map[string]string {
 		"season(number:":     `{"data":{"tmdbItem":{` + strings.Join(seasons, ",") + `}}}`,
 	}
 }
+
+// SplitShow answers riven-ts's episode lookup for a show that riven-ts splits
+// into two 12-episode seasons, from 2024-01-07 and 2024-07-07, while Silo
+// counts one 24-episode season.
+func SplitShow() map[string]string { return WeeklySeasons("2024-01-07", "2024-07-07") }
+
+// RenumberedShow answers riven-ts's episode lookup for a show that TVDB splits
+// into three seasons, from 2004-01-04, 2004-04-04 and 2022-10-09. Silo counts
+// TVDB's first two as its season 1, and TVDB's third as its season 2, the way
+// TMDB numbers Bleach.
+func RenumberedShow() map[string]string {
+	return WeeklySeasons("2004-01-04", "2004-04-04", "2022-10-09")
+}

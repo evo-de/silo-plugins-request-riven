@@ -3,7 +3,7 @@
     {
       "manifest": {
         "plugin_id": "silo.requests.riven",
-        "version": "0.2.2",
+        "version": "0.3.0",
         "checksum": "__CHECKSUM__",
         "silo_api_version": "v1",
         "presentation": {
@@ -47,19 +47,10 @@
               {
                 "key": "connection",
                 "title": "Riven",
-                "json_schema": "{\"type\":\"object\",\"properties\":{\"tmdb_api_key\":{\"type\":\"string\"}}}",
+                "json_schema": "{\"type\":\"object\",\"properties\":{}}",
                 "admin_form": {
                   "submit_label": "Save connection",
-                  "fields": [
-                    {
-                      "key": "tmdb_api_key",
-                      "label": "TMDB API key",
-                      "description": "Optional. A TMDB API key or API Read Access Token. When Silo sends no air dates for a season request, the plugin reads them from TMDB to find the matching riven-ts season.",
-                      "control": 3,
-                      "required": false,
-                      "secret": true
-                    }
-                  ]
+                  "fields": []
                 }
               }
             ]

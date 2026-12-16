@@ -11,7 +11,7 @@ A Silo user's ask for a movie or series, as Silo describes it: media type, title
 _Avoid_: order, job
 
 **Connection**:
-One configured riven-ts instance that requests can be routed to, reached by base URL and API key, with an optional TMDB key.
+One configured riven-ts instance that requests can be routed to, reached by base URL and API key.
 _Avoid_: instance, backend, server
 
 **Quality tier**:
