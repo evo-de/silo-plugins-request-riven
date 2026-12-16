@@ -9,23 +9,21 @@ import (
 	"github.com/Silo-Server/silo-plugin-sdk/pkg/pluginsdk/httpclient"
 
 	"github.com/evo-de/silo-plugins-request-riven/internal/riven"
-	"github.com/evo-de/silo-plugins-request-riven/internal/tmdb"
 	"github.com/evo-de/silo-plugins-request-riven/internal/translate"
 )
 
 // Server implements the request_router.v1 RPCs. It is stateless.
 type Server struct {
 	pluginv1.UnimplementedRequestRouterServer
-	translator *translate.Translator
 }
 
 // New returns a ready-to-serve request router.
-func New() *Server { return &Server{translator: translate.New(tmdb.BaseURL)} }
+func New() *Server { return &Server{} }
 
 const requestedBySilo = "silo"
 
 func (s *Server) Fulfill(ctx context.Context, req *pluginv1.FulfillRequest) (*pluginv1.FulfillResponse, error) {
-	request, err := s.translator.Request(req.GetRequest())
+	request, err := translate.Parse(req.GetRequest())
 	if err != nil {
 		// One request-level failure, not N identical per-target failures.
 		return &pluginv1.FulfillResponse{Message: err.Error()}, nil
@@ -36,8 +34,8 @@ func (s *Server) Fulfill(ctx context.Context, req *pluginv1.FulfillRequest) (*pl
 		qualities = []*pluginv1.RequestedQuality{{Id: "any"}}
 	}
 
-	answers := askEach(req.GetConnections(), func(conn Connection, client *httpclient.Client) (string, error) {
-		item, err := request.ItemOn(ctx, client, conn.TMDBKey)
+	answers := askEach(req.GetConnections(), func(client *httpclient.Client) (string, error) {
+		item, err := request.ItemOn(ctx, client)
 		if err != nil {
 			return "", err
 		}
@@ -89,7 +87,7 @@ func submit(ctx context.Context, client *httpclient.Client, item riven.Item) (st
 }
 
 func (s *Server) CheckStatus(ctx context.Context, req *pluginv1.CheckStatusRequest) (*pluginv1.CheckStatusResponse, error) {
-	request, err := s.translator.Request(req.GetRequest())
+	request, err := translate.Parse(req.GetRequest())
 	if err != nil {
 		return &pluginv1.CheckStatusResponse{}, nil
 	}
@@ -101,8 +99,8 @@ func (s *Server) CheckStatus(ctx context.Context, req *pluginv1.CheckStatusReque
 		named[tref.GetConnectionId()] = true
 	}
 	conns := slices.DeleteFunc(slices.Clone(req.GetConnections()), func(c *pluginv1.RouterConnection) bool { return !named[c.GetId()] })
-	answers := askEach(conns, func(conn Connection, client *httpclient.Client) (progress, error) {
-		item, err := request.ItemOn(ctx, client, conn.TMDBKey)
+	answers := askEach(conns, func(client *httpclient.Client) (progress, error) {
+		item, err := request.ItemOn(ctx, client)
 		if err != nil {
 			return progress{}, err
 		}
@@ -153,11 +151,11 @@ type answer[T any] struct {
 
 // askEach asks each connection once, in order, with one riven-ts client per
 // connection. A failure stays with the connection it happened on.
-func askEach[T any](conns []*pluginv1.RouterConnection, ask func(Connection, *httpclient.Client) (T, error)) []answer[T] {
+func askEach[T any](conns []*pluginv1.RouterConnection, ask func(*httpclient.Client) (T, error)) []answer[T] {
 	answers := make([]answer[T], 0, len(conns))
 	for _, c := range conns {
 		conn := connectionFromRouter(c)
-		value, err := ask(conn, riven.NewClient(conn.BaseURL, conn.APIKey))
+		value, err := ask(riven.NewClient(conn.BaseURL, conn.APIKey))
 		answers = append(answers, answer[T]{conn: conn, value: value, err: err})
 	}
 	return answers
@@ -222,14 +220,14 @@ func (s *Server) TestConnection(ctx context.Context, req *pluginv1.TestConnectio
 }
 
 // ListConfigOptions returns no dynamic options: riven's connection config has
-// no dynamic-options fields. Returned empty (not Unimplemented) so the host's
-// options probe gets a clean answer.
+// no fields. Returned empty (not Unimplemented) so the host's options probe gets
+// a clean answer.
 func (s *Server) ListConfigOptions(ctx context.Context, req *pluginv1.ListConfigOptionsRequest) (*pluginv1.ListConfigOptionsResponse, error) {
 	return &pluginv1.ListConfigOptionsResponse{}, nil
 }
 
-// Validate has no cross-field rules to check: the connection config has one
-// optional field. Returned empty so the host's save-time Validate succeeds.
+// Validate has no cross-field rules to check: the connection config has no
+// fields. Returned empty so the host's save-time Validate succeeds.
 func (s *Server) Validate(ctx context.Context, req *pluginv1.ValidateRequest) (*pluginv1.ValidateResponse, error) {
 	return &pluginv1.ValidateResponse{}, nil
 }

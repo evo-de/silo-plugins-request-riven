@@ -42,8 +42,7 @@ riven-rs plugin.
 
 ## Connect Silo to riven-ts
 
-Each Riven request server in Silo has a base URL and an API key, and an
-optional TMDB API key that [Seasons](#seasons) describes.
+Each Riven request server in Silo has a base URL and an API key.
 
 1. Set `RIVEN_SETTING__apiKey` on riven-ts to a key of at least 32 characters,
    for example the output of `openssl rand -hex 32`. If the setting is unset,
@@ -71,6 +70,14 @@ If Silo and riven-ts run in separate Docker Compose projects,
 `http://localhost:3000` does not reach riven-ts from inside Silo's container.
 Use `http://host.docker.internal:3000`, or put both containers on a shared
 Docker network.
+
+## Upgrade from 0.2.x
+
+Version 0.3.0 drops the **TMDB API key** field. Silo keeps a key saved by
+0.2.x in the request server's config until the server is saved again. The
+plugin ignores it. To clear it, open each Riven request server in Silo and
+click **Save** once. If nothing else uses the key, you can also revoke it at
+TMDB.
 
 ## How requests map
 
@@ -117,22 +124,19 @@ There are two exceptions.
 
 Silo numbers seasons like TMDB, and riven-ts numbers them like TVDB. The two
 disagree for some series. Bleach, for example, has two seasons on TMDB and
-seventeen on TVDB. To match them, the plugin uses each requested season's first
-air date and episode count. It looks up the show's episodes through riven-ts's
-TVDB indexer, takes that many episodes airing from that date, and asks riven-ts
-for the seasons they belong to. Bleach's second TMDB season becomes TVDB season
-17. riven-ts fetches whole seasons, so when a TMDB season covers part of a TVDB
-season, riven-ts fetches all of that TVDB season. Specials, and a season
-without an air date or episode count, keep their number.
+seventeen on TVDB. To match them, the plugin uses the first air date and episode
+count that Silo sends for each season the request names. It looks up the show's
+episodes through riven-ts's TVDB indexer, takes that many episodes airing from
+that date, and asks riven-ts for the seasons they belong to. Bleach's second
+TMDB season becomes TVDB season 17. riven-ts fetches whole seasons, so when a
+TMDB season covers part of a TVDB season, riven-ts fetches all of that TVDB
+season. Specials, and a season without an air date or episode count, keep their
+number.
 
-Silo is meant to send the air dates and episode counts with the request, but
-current Silo builds do not yet (Silo-Server/silo-server#4484). Until they do,
-the plugin matches seasons by number unless the Riven request server has a TMDB
-API key. With a key, the plugin reads the air dates and episode counts from
-TMDB. Enter a TMDB API key or an API Read Access Token in the server's **TMDB
-API key** field. If the TMDB lookup fails, the request fails instead of going
-to the season with the same number. Silo's admin API returns the key in plain
-text, so any Silo administrator or admin API key can read it.
+Season matching needs a Silo image built from `main` on or after 2026-12-04,
+which sends the air dates and episode counts (Silo-Server/silo-server#4484).
+With an older image, and for season requests made before the Silo update, the
+plugin matches seasons by number.
 
 A request for the whole series changes nothing when riven-ts tracks some
 seasons of the show. riven-ts keeps its season list and cannot widen it to the

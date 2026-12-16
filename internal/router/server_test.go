@@ -2,17 +2,13 @@ package router
 
 import (
 	"context"
-	"net/http"
 	"reflect"
 	"strings"
 	"testing"
 
 	pluginv1 "github.com/Silo-Server/silo-plugin-sdk/pkg/pluginproto/silo/plugin/v1"
-	"google.golang.org/protobuf/types/known/structpb"
 
 	"github.com/evo-de/silo-plugins-request-riven/internal/riven/riventest"
-	"github.com/evo-de/silo-plugins-request-riven/internal/tmdb/tmdbtest"
-	"github.com/evo-de/silo-plugins-request-riven/internal/translate"
 )
 
 func routerConn(id, baseURL string) *pluginv1.RouterConnection {
@@ -410,16 +406,12 @@ func TestCheckStatusReadsTheRequestedSeasons(t *testing.T) {
 	}
 }
 
-// splitShow answers riven-ts's TVDB lookup for a show that riven-ts splits
-// into two 12-episode seasons, while Silo counts one 24-episode season.
-func splitShow() map[string]string { return riventest.WeeklySeasons("2024-01-07", "2024-07-07") }
-
 var oneLongSeason = []*pluginv1.RequestedSeason{{Number: 1, FirstAirDate: "2024-01-07", EpisodeCount: 24}}
 
 // Season matching itself is tested in translate. This checks that Fulfill
 // asks riven-ts for the riven-ts seasons it matched.
 func TestFulfillRequestsTheSeasonsTheAirDatesMatch(t *testing.T) {
-	stubs := splitShow()
+	stubs := riventest.SplitShow()
 	stubs["itemRequestByExternalIds"] = `{"data":{"itemRequestByExternalIds":null}}`
 	stubs["requestItem("] = `{"data":{"requestItem":true}}`
 	srv := riventest.Start(t, stubs)
@@ -444,45 +436,27 @@ func TestFulfillRequestsTheSeasonsTheAirDatesMatch(t *testing.T) {
 	}
 }
 
-// renumberedShow answers riven-ts's TVDB lookup for a show that TVDB splits
-// into three seasons. TMDB counts TVDB's first two as its season 1, and TVDB's
-// third as its season 2, the way it numbers Bleach.
-func renumberedShow() map[string]string {
-	return riventest.WeeklySeasons("2004-01-04", "2004-04-04", "2022-10-09")
-}
-
-const renumberedTMDB = `{"id":30984,"seasons":[
-	{"air_date":null,"episode_count":3,"season_number":0},
-	{"air_date":"2004-01-04","episode_count":24,"season_number":1},
-	{"air_date":"2022-10-09","episode_count":12,"season_number":2}
-]}`
-
-func tmdbConn(t *testing.T, id, baseURL, tmdbKey string) *pluginv1.RouterConnection {
-	t.Helper()
-	c := routerConn(id, baseURL)
-	config, err := structpb.NewStruct(map[string]any{"tmdb_api_key": tmdbKey})
-	if err != nil {
-		t.Fatalf("connection config: %v", err)
+// renumberedRequest asks for Silo's season 2 of riventest.RenumberedShow, with
+// the air date and episode count Silo sends.
+func renumberedRequest() *pluginv1.RequestDescriptor {
+	return &pluginv1.RequestDescriptor{
+		MediaType: "series", ExternalIds: map[string]string{"tvdb": "74796", "tmdb": "30984"},
+		Seasons:       []int32{2},
+		SeasonDetails: []*pluginv1.RequestedSeason{{Number: 2, FirstAirDate: "2022-10-09", EpisodeCount: 12}},
 	}
-	c.Config = config
-	return c
 }
 
 // Season matching itself is tested in translate. This checks that CheckStatus
-// reads the connection's TMDB key and reports the riven-ts seasons it matched.
-func TestCheckStatusReadsTheSeasonTMDBDatesMatch(t *testing.T) {
-	stubs := renumberedShow()
+// reports the riven-ts seasons it matched.
+func TestCheckStatusReportsTheSeasonsTheAirDatesMatch(t *testing.T) {
+	stubs := riventest.RenumberedShow()
 	stubs["itemRequestByExternalIds"] = `{"data":{"itemRequestByExternalIds":{"state":"processing","seasons":[2,3],"primaryMediaItem":{"state":"partially_completed","seasons":[{"number":1,"state":"completed"},{"number":2,"state":"completed"},{"number":3,"state":"scraped"}]}}}}`
 	srv := riventest.Start(t, stubs)
-	tmdbSrv := tmdbtest.Start(t, http.StatusOK, renumberedTMDB)
 
-	resp, err := (&Server{translator: translate.New(tmdbSrv.URL)}).CheckStatus(context.Background(), &pluginv1.CheckStatusRequest{
-		Request: &pluginv1.RequestDescriptor{
-			MediaType: "series", ExternalIds: map[string]string{"tvdb": "74796", "tmdb": "30984"},
-			Seasons: []int32{2},
-		},
+	resp, err := New().CheckStatus(context.Background(), &pluginv1.CheckStatusRequest{
+		Request:     renumberedRequest(),
 		Targets:     []*pluginv1.TargetRef{{Quality: "1080p", ConnectionId: "c1", ExternalId: "74796"}},
-		Connections: []*pluginv1.RouterConnection{tmdbConn(t, "c1", srv.URL, "tmdb-key")},
+		Connections: []*pluginv1.RouterConnection{routerConn("c1", srv.URL)},
 	})
 	if err != nil {
 		t.Fatalf("CheckStatus: %v", err)
@@ -495,23 +469,19 @@ func TestCheckStatusReadsTheSeasonTMDBDatesMatch(t *testing.T) {
 
 // TestCheckStatusAsksEachConnectionOnce checks that a connection's quality
 // tiers share one answer. riven-ts has no quality tiers, so asking again for
-// each tier would only repeat the same TMDB and riven-ts lookups.
+// each tier would only repeat the same riven-ts lookups.
 func TestCheckStatusAsksEachConnectionOnce(t *testing.T) {
-	stubs := renumberedShow()
+	stubs := riventest.RenumberedShow()
 	stubs["itemRequestByExternalIds"] = `{"data":{"itemRequestByExternalIds":{"state":"processing","seasons":[3],"primaryMediaItem":{"state":"partially_completed","seasons":[{"number":3,"state":"scraped"}]}}}}`
 	srv := riventest.Start(t, stubs)
-	tmdbSrv := tmdbtest.Start(t, http.StatusOK, renumberedTMDB)
 
-	resp, err := (&Server{translator: translate.New(tmdbSrv.URL)}).CheckStatus(context.Background(), &pluginv1.CheckStatusRequest{
-		Request: &pluginv1.RequestDescriptor{
-			MediaType: "series", ExternalIds: map[string]string{"tvdb": "74796", "tmdb": "30984"},
-			Seasons: []int32{2},
-		},
+	resp, err := New().CheckStatus(context.Background(), &pluginv1.CheckStatusRequest{
+		Request: renumberedRequest(),
 		Targets: []*pluginv1.TargetRef{
 			{Quality: "1080p", ConnectionId: "c1", ExternalId: "74796"},
 			{Quality: "2160p", ConnectionId: "c1", ExternalId: "74796"},
 		},
-		Connections: []*pluginv1.RouterConnection{tmdbConn(t, "c1", srv.URL, "tmdb-key")},
+		Connections: []*pluginv1.RouterConnection{routerConn("c1", srv.URL)},
 	})
 	if err != nil {
 		t.Fatalf("CheckStatus: %v", err)
@@ -524,9 +494,6 @@ func TestCheckStatusAsksEachConnectionOnce(t *testing.T) {
 		if st.GetStatus() != "downloading" || st.GetExternalStatus() != "scraped" {
 			t.Fatalf("want downloading/scraped, got %+v", st)
 		}
-	}
-	if paths := tmdbSrv.Paths(); len(paths) != 1 {
-		t.Fatalf("want one TMDB lookup, got %v", paths)
 	}
 	if calls := srv.CallsTo("itemRequestByExternalIds"); len(calls) != 1 {
 		t.Fatalf("want one status lookup, got %d", len(calls))
